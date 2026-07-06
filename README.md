@@ -1,0 +1,185 @@
+# 📊 ECOCO 行銷客服週報自動化系統
+
+> **宜可可循環經濟｜行銷客服營運分析助理**
+> 每週自動抓取 Google Sheets 數據，整合工作紀錄，產出標準化週報 Markdown 文件。
+
+---
+
+## ✨ 系統功能
+
+| 功能 | 說明 |
+|---|---|
+| 📥 自動抓取 KPI | 從「每週統計看板」分頁讀取已處理件數、AI回覆率、補點、追蹤 |
+| 📝 自動讀取工作紀錄 | 從「每日」分頁抓取本週 AI creation、業務、客服量、其他等類別 |
+| 🤖 AI 三大成果評分 | 依關鍵字與量化數據自動評分，選出本週最具商業價值的三項成果 |
+| 📅 下週計畫整合 | 從 manual_additions.json 帶入下週工作計畫 |
+| ⏰ 全自動排程 | 週四 17:00 寫入計畫、週五 17:10 產出週報、週五 17:15 自動開啟 |
+
+---
+
+## 📁 檔案結構
+
+```
+D:\info\0507_weekly-report-skill\
+│
+├── fetch_and_generate.py      # 主腳本：抓取 Sheets + 產出週報
+├── update_next_plan.py        # 讀取 next_plan_input.json 寫入 manual_additions
+├── Run-WeeklyReport.ps1       # PowerShell 排程觸發腳本
+├── Setup-TaskScheduler-v3.ps1 # 排程設定腳本（首次執行一次）
+├── reset_manual.py            # manual_additions.json 修復腳本
+│
+├── manual_additions.json      # 手動補充資料（下週計畫、AI成效、須協調）
+├── next_plan_input.json       # 每週四填寫後存放的下週計畫（執行後自動刪除）
+├── service_account.json       # Google Cloud Service Account 金鑰
+│
+└── reports\                   # 週報輸出資料夾
+    └── weekly_2026-WXX.md     # 每週自動產出
+```
+
+---
+
+## ⚙️ 環境需求
+
+- Python 3.x
+- 套件：google-auth google-auth-httplib2 google-api-python-client
+
+```powershell
+pip install google-auth google-auth-httplib2 google-api-python-client
+```
+
+- Windows 工作排程器（內建）
+- Google Cloud Service Account（需有 Sheets 讀取權限）
+
+---
+
+## 🚀 首次設定
+
+**1. 安裝 Python 套件**
+```powershell
+pip install google-auth google-auth-httplib2 google-api-python-client
+```
+
+**2. 放置 Service Account 金鑰**
+將 service_account.json 放到 D:\info\0507_weekly-report-skill\
+
+**3. 設定 Windows 排程（以系統管理員執行）**
+```powershell
+powershell -ExecutionPolicy Bypass -File "D:\info\0507_weekly-report-skill\Setup-TaskScheduler-v3.ps1"
+```
+
+確認排程建立成功：
+```powershell
+Get-ScheduledTask | Where-Object {$_.TaskName -like "ECOCO*"}
+```
+應顯示：ECOCO_PlanUpdate_Thu 與 ECOCO_Report_Fri 均為 Ready
+
+---
+
+## 📋 每週操作流程
+
+### 週四下班前（約 5 分鐘）
+
+1. 開啟 Claude 對話，使用「下週工作計畫填寫」介面填入計畫內容
+2. 點「產出下週計畫檔案」→ 切換到「next_plan_input.json 內容」頁籤
+3. 複製全文，開啟記事本貼上
+4. 另存為 D:\info\0507_weekly-report-skill\next_plan_input.json
+   - 存檔類型選「所有檔案」
+   - 確認副檔名為 .json（不是 .json.txt）
+
+### 全自動執行
+
+| 時間 | 動作 |
+|---|---|
+| 週四 17:00 | 排程自動寫入下週計畫至 manual_additions.json |
+| 週五 17:10 | 排程自動抓取 Sheets 數據 + 產出週報 |
+| 週五 17:15 | 週報自動開啟，確認數據後補充 AI 成效即完成 |
+
+### 手動執行（補跑用）
+
+```powershell
+# 只寫入下週計畫（週四補跑）
+powershell -ExecutionPolicy Bypass -File "D:\info\0507_weekly-report-skill\Run-WeeklyReport.ps1" -PlanOnly
+
+# 完整執行週報產出（週五補跑）
+powershell -ExecutionPolicy Bypass -File "D:\info\0507_weekly-report-skill\Run-WeeklyReport.ps1"
+```
+
+---
+
+## 📊 資料來源
+
+| 分頁 | 用途 | 欄位 |
+|---|---|---|
+| 每週統計看板 | KPI 數據 | 週別區間、總進件、AI處理件數、AI佔比、補點、追蹤 |
+| 每日 | 工作紀錄 | 日期、類別、工作內容、參與部門、狀態、備註 |
+
+**工作紀錄類別對應**
+
+| Sheets 類別 | 週報顯示 |
+|---|---|
+| AI creation | AI工具 |
+| 業務 | 設定工作 |
+| 客服量 | 客服量 |
+| 需協調與幫助 | 須協調與幫助 |
+| 其他 | 其他 |
+
+---
+
+## 📝 manual_additions.json 說明
+
+每週需填寫的手動補充欄位，結構如下：
+
+```json
+{
+  "2026-WXX": {
+    "ai_work": [],
+    "biz_work": [],
+    "other_work": [],
+    "ai_effect": [],
+    "next_plan": [
+      {
+        "cat": "AI工具",
+        "work": "工作描述",
+        "date": "2026/06/30",
+        "progress": "70%"
+      }
+    ],
+    "help": []
+  }
+}
+```
+
+請勿直接以記事本手動編輯此檔案，建議使用 Claude 介面填寫後透過腳本寫入，避免 JSON 格式損壞。
+
+---
+
+## 🔧 常見問題
+
+**Q：排程沒有自動執行？**
+A：確認電腦在週四 17:00 與週五 17:10 有開機且登入。
+
+**Q：工作紀錄沒有抓到？**
+A：確認「每日」分頁本週資料已填寫，日期格式為 YYYY/M/D。
+
+**Q：manual_additions.json 格式損壞？**
+```powershell
+python "D:\info\0507_weekly-report-skill\reset_manual.py"
+```
+
+**Q：KPI 顯示 ???**
+A：確認「每週統計看板」分頁本週那行已填寫完整數據。
+
+---
+
+## 🏷️ 版本紀錄
+
+| 版本 | 日期 | 更新內容 |
+|---|---|---|
+| v1.0 | 2026/05 | 初版建立，基本週報產出 |
+| v2.0 | 2026/06 | 串接 Google Sheets API，自動抓取 KPI 與工作紀錄 |
+| v2.1 | 2026/06 | 新增下週計畫填寫介面，JSON 自動寫入機制 |
+| v2.2 | 2026/07 | 工作紀錄彙整顯示、備註截斷、三大成果評分優化 |
+
+---
+
+*ECOCO 宜可可循環經濟｜行銷客服營運分析助理*
