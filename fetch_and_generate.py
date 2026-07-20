@@ -189,7 +189,7 @@ def fetch_work_log(sheet, mon, fri):
     Actual category values found in sheet: AI creation, 需協調與幫助, 業務, 客服量, 電池機, 其他 (and possibly more)
     Returns dict keyed by category name, with an extra catch-all for unrecognized categories.
     """
-    rows = fetch_range(sheet, CONFIG["spreadsheet_id"], CONFIG["tab_work"], "A1:I1000")
+    rows = fetch_range(sheet, CONFIG["spreadsheet_id"], CONFIG["tab_work"], "A1:I2000")
     print("[OK] Work log rows fetched: " + str(len(rows)))
     if rows:
         print("[DEBUG] Work log header: " + str(rows[0]))

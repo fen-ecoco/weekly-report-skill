@@ -186,7 +186,7 @@ powershell -ExecutionPolicy Bypass -File "D:\info\0507_weekly-report-skill\Run-W
 ```
 
 **Q：工作紀錄沒有抓到？**
-A：確認「每日」分頁本週資料已填寫，日期格式為 YYYY/M/D。抓取範圍為 A1:I1000，超過 1000 行需調整 fetch_and_generate.py 第 192 行的範圍設定。
+A：確認「每日」分頁本週資料已填寫，日期格式為 YYYY/M/D。抓取範圍為 A1:I2000，超過 2000 行需調整 fetch_and_generate.py 第 192 行的範圍設定。
 
 **Q：manual_additions.json 格式損壞？**
 ```powershell
