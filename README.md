@@ -14,6 +14,7 @@
 | 🤖 AI 三大成果評分 | 依關鍵字與量化數據自動評分，選出本週最具商業價值的三項成果 |
 | 📅 下週計畫整合 | 從 manual_additions.json 帶入下週工作計畫 |
 | ⏰ 全自動排程 | 週四 17:00 寫入計畫、週五 17:10 產出週報、週五 17:15 自動開啟 |
+| 🔄 關機補跑機制 | 排程錯過時（電腦關機），開機後自動補執行 |
 
 ---
 
@@ -27,10 +28,11 @@ D:\info\0507_weekly-report-skill\
 ├── Run-WeeklyReport.ps1       # PowerShell 排程觸發腳本
 ├── Setup-TaskScheduler-v3.ps1 # 排程設定腳本（首次執行一次）
 ├── reset_manual.py            # manual_additions.json 修復腳本
+├── debug_w27.py               # Google Sheets 抓取除錯腳本
 │
 ├── manual_additions.json      # 手動補充資料（下週計畫、AI成效、須協調）
 ├── next_plan_input.json       # 每週四填寫後存放的下週計畫（執行後自動刪除）
-├── service_account.json       # Google Cloud Service Account 金鑰
+├── service_account.json       # Google Cloud Service Account 金鑰（不納入版控）
 │
 └── reports\                   # 週報輸出資料夾
     └── weekly_2026-WXX.md     # 每週自動產出
@@ -73,6 +75,20 @@ Get-ScheduledTask | Where-Object {$_.TaskName -like "ECOCO*"}
 ```
 應顯示：ECOCO_PlanUpdate_Thu 與 ECOCO_Report_Fri 均為 Ready
 
+**4. 啟用關機補跑機制（以系統管理員執行）**
+```powershell
+$s = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+Set-ScheduledTask -TaskName "ECOCO_PlanUpdate_Thu" -Settings $s
+Set-ScheduledTask -TaskName "ECOCO_Report_Fri" -Settings $s
+```
+
+確認補跑設定成功：
+```powershell
+Get-ScheduledTask -TaskName "ECOCO_PlanUpdate_Thu" | Select-Object -ExpandProperty Settings | Select-Object StartWhenAvailable
+Get-ScheduledTask -TaskName "ECOCO_Report_Fri" | Select-Object -ExpandProperty Settings | Select-Object StartWhenAvailable
+```
+兩個都顯示 True 即完成。
+
 ---
 
 ## 📋 每週操作流程
@@ -86,13 +102,13 @@ Get-ScheduledTask | Where-Object {$_.TaskName -like "ECOCO*"}
    - 存檔類型選「所有檔案」
    - 確認副檔名為 .json（不是 .json.txt）
 
-### 全自動執行
+### 全自動執行時間表
 
-| 時間 | 動作 |
-|---|---|
-| 週四 17:00 | 排程自動寫入下週計畫至 manual_additions.json |
-| 週五 17:10 | 排程自動抓取 Sheets 數據 + 產出週報 |
-| 週五 17:15 | 週報自動開啟，確認數據後補充 AI 成效即完成 |
+| 時間 | 動作 | 電腦關機時 |
+|---|---|---|
+| 週四 17:00 | 排程自動寫入下週計畫至 manual_additions.json | 開機後自動補執行 |
+| 週五 17:10 | 排程自動抓取 Sheets 數據 + 產出週報 | 開機後自動補執行 |
+| 週五 17:15 | 週報自動開啟，確認數據後補充 AI 成效即完成 | 同上 |
 
 ### 手動執行（補跑用）
 
@@ -113,21 +129,23 @@ powershell -ExecutionPolicy Bypass -File "D:\info\0507_weekly-report-skill\Run-W
 | 每週統計看板 | KPI 數據 | 週別區間、總進件、AI處理件數、AI佔比、補點、追蹤 |
 | 每日 | 工作紀錄 | 日期、類別、工作內容、參與部門、狀態、備註 |
 
+Sheets ID：1SelwQ6Kj79eGx8Z1AWi6qV94olls8dcxRcVP_3QwMRw
+
 **工作紀錄類別對應**
 
 | Sheets 類別 | 週報顯示 |
 |---|---|
-| AI creation | AI工具 |
-| 業務 | 設定工作 |
-| 客服量 | 客服量 |
+| AI creation | AI工具（每筆獨立顯示） |
+| 業務 | 設定工作（同類彙整） |
+| 客服量 | 客服量（同類彙整） |
 | 需協調與幫助 | 須協調與幫助 |
-| 其他 | 其他 |
+| 其他 | 其他（同類彙整） |
 
 ---
 
 ## 📝 manual_additions.json 說明
 
-每週需填寫的手動補充欄位，結構如下：
+每週需填寫的手動補充欄位，建議透過 Claude 介面填寫後由腳本自動寫入，**請勿直接以記事本手動編輯**，避免 JSON 格式損壞。
 
 ```json
 {
@@ -149,17 +167,26 @@ powershell -ExecutionPolicy Bypass -File "D:\info\0507_weekly-report-skill\Run-W
 }
 ```
 
-請勿直接以記事本手動編輯此檔案，建議使用 Claude 介面填寫後透過腳本寫入，避免 JSON 格式損壞。
+若 JSON 格式損壞，執行修復腳本：
+```powershell
+python "D:\info\0507_weekly-report-skill\reset_manual.py"
+```
 
 ---
 
 ## 🔧 常見問題
 
 **Q：排程沒有自動執行？**
-A：確認電腦在週四 17:00 與週五 17:10 有開機且登入。
+A：確認電腦在週四 17:00 與週五 17:10 有開機且登入。若有啟用關機補跑機制，開機後會自動補執行。
+
+**Q：電腦關機錯過排程，如何補執行？**
+A：開機後若已設定 StartWhenAvailable，會自動補跑。或手動執行：
+```powershell
+powershell -ExecutionPolicy Bypass -File "D:\info\0507_weekly-report-skill\Run-WeeklyReport.ps1"
+```
 
 **Q：工作紀錄沒有抓到？**
-A：確認「每日」分頁本週資料已填寫，日期格式為 YYYY/M/D。
+A：確認「每日」分頁本週資料已填寫，日期格式為 YYYY/M/D。抓取範圍為 A1:I1000，超過 1000 行需調整 fetch_and_generate.py 第 192 行的範圍設定。
 
 **Q：manual_additions.json 格式損壞？**
 ```powershell
@@ -169,17 +196,22 @@ python "D:\info\0507_weekly-report-skill\reset_manual.py"
 **Q：KPI 顯示 ???**
 A：確認「每週統計看板」分頁本週那行已填寫完整數據。
 
+**Q：next_plan_input.json 副檔名變成 .json.json？**
+A：存檔時記事本會自動加 .txt，需選「存檔類型：所有檔案」，且檔名只打 next_plan_input.json，不要多打副檔名。
+
 ---
 
 ## 🏷️ 版本紀錄
 
 | 版本 | 日期 | 更新內容 |
 |---|---|---|
-| v1.0 | 2026/05 | 初版建立，基本週報產出 |
-| v2.0 | 2026/06 | 串接 Google Sheets API，自動抓取 KPI 與工作紀錄 |
-| v2.1 | 2026/06 | 新增下週計畫填寫介面，JSON 自動寫入機制 |
-| v2.2 | 2026/07 | 工作紀錄彙整顯示、備註截斷、三大成果評分優化 |
+| v1.0 | 2026/05 | 初版建立，基本週報產出（英文模板） |
+| v2.0 | 2026/06 | 串接 Google Sheets API，自動抓取 KPI 與工作紀錄，全面改為繁體中文輸出 |
+| v2.1 | 2026/06 | 新增下週計畫 Claude 填寫介面，next_plan_input.json 自動寫入機制，新增 update_next_plan.py |
+| v2.2 | 2026/07 | 工作紀錄同類彙整顯示、備註截斷優化、三大成果評分機制強化、工作紀錄抓取範圍擴大至第 1000 行 |
+| v2.3 | 2026/07 | 新增排程關機補跑機制（StartWhenAvailable），電腦開機後自動補執行錯過的排程 |
 
 ---
 
 *ECOCO 宜可可循環經濟｜行銷客服營運分析助理*
+*Service Account: fen-52@stoked-coder-443500-f3.iam.gserviceaccount.com*
