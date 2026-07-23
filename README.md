@@ -13,7 +13,8 @@
 | 📝 自動讀取工作紀錄 | 從「每日」分頁抓取本週 AI creation、業務、客服量、其他等類別 |
 | 🤖 AI 三大成果評分 | 依關鍵字與量化數據自動評分，選出本週最具商業價值的三項成果 |
 | 📅 下週計畫整合 | 從 manual_additions.json 帶入下週工作計畫 |
-| ⏰ 全自動排程 | 週四 17:00 寫入計畫、週五 17:10 產出週報、週五 17:15 自動開啟 |
+| ⏰ 全自動排程 | 週四 17:00 寫入計畫、週五 17:10 產出週報 + 自動上傳草稿 + 自動開啟 |
+| ☁️ 自動上傳草稿 | 產出後自動上傳至 report-a.ecocogroup.com，供人工確認後正式發布 |
 | 🔄 關機補跑機制 | 排程錯過時（電腦關機），開機後自動補執行 |
 
 ---
@@ -25,7 +26,8 @@ D:\info\0507_weekly-report-skill\
 │
 ├── fetch_and_generate.py      # 主腳本：抓取 Sheets + 產出週報
 ├── update_next_plan.py        # 讀取 next_plan_input.json 寫入 manual_additions
-├── Run-WeeklyReport.ps1       # PowerShell 排程觸發腳本
+├── upload_report.py           # 讀取週報 MD 並上傳草稿至 report-a.ecocogroup.com
+├── Run-WeeklyReport.ps1       # PowerShell 排程觸發腳本（產出 + 上傳一次跑完）
 ├── Setup-TaskScheduler-v3.ps1 # 排程設定腳本（首次執行一次）
 ├── reset_manual.py            # manual_additions.json 修復腳本
 ├── debug_w27.py               # Google Sheets 抓取除錯腳本
@@ -107,9 +109,10 @@ Get-ScheduledTask -TaskName "ECOCO_Report_Fri" | Select-Object -ExpandProperty S
 | 時間 | 動作 | 電腦關機時 |
 |---|---|---|
 | 週四 17:00 | 排程自動寫入下週計畫至 manual_additions.json | 開機後自動補執行 |
-| 週五 17:10 | 排程自動抓取 Sheets 數據 + 產出週報 | 開機後自動補執行 |
-| 週五 17:15 | 週報自動開啟，確認數據後補充 AI 成效即完成 | 同上 |
+| 週五 17:10 | 排程自動抓取 Sheets 數據 → 產出週報 → 自動上傳草稿 → 自動開啟本機檔案 | 開機後自動補執行 |
 
+> `Run-WeeklyReport.ps1` 已整合「產出＋上傳」於同一次執行，執行完成後請至終端機印出的確認連結進行人工檢查與發布：
+> `https://report-a.ecocogroup.com/write?type=weekly&period={week_id}`
 ### 手動執行（補跑用）
 
 ```powershell
@@ -193,6 +196,9 @@ A：確認「每日」分頁本週資料已填寫，日期格式為 YYYY/M/D。�
 python "D:\info\0507_weekly-report-skill\reset_manual.py"
 ```
 
+**Q：執行 upload_report.py 出現 `NameError: name 'success' is not defined`？**
+A：v2.4 已修正此問題（`main()` 原本漏了呼叫 `upload_report()` 並賦值給 `success`）。若仍發生，請確認 `upload_report.py` 檔案已更新至最新版本。
+
 **Q：KPI 顯示 ???**
 A：確認「每週統計看板」分頁本週那行已填寫完整數據。
 
@@ -210,6 +216,7 @@ A：存檔時記事本會自動加 .txt，需選「存檔類型：所有檔案�
 | v2.1 | 2026/06 | 新增下週計畫 Claude 填寫介面，next_plan_input.json 自動寫入機制，新增 update_next_plan.py |
 | v2.2 | 2026/07 | 工作紀錄同類彙整顯示、備註截斷優化、三大成果評分機制強化、工作紀錄抓取範圍擴大至第 1000 行 |
 | v2.3 | 2026/07 | 新增排程關機補跑機制（StartWhenAvailable），電腦開機後自動補執行錯過的排程 |
+| v2.4 | 2026/07 | 新增 upload_report.py 自動上傳草稿功能，並整合進 Run-WeeklyReport.ps1 主流程；修正 upload_report.py 中 main() 缺少呼叫 upload_report() 導致 NameError 的問題；確認排程任務對照：ECOCO_PlanUpdate_Thu（週四 17:00）、ECOCO_Report_Fri（週五 17:10，產出+上傳合併執行） |
 
 ---
 
