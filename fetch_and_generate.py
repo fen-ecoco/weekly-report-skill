@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """
 ECOCO Weekly Report - Auto Fetch from Google Sheets
 fetch_and_generate.py
@@ -293,6 +293,17 @@ def truncate(text, max_len=30):
         return text
     return text[:max_len] + "…"
 
+def clean_note(text):
+    """清理備註文字：移除空白換行與常見贅詞，保留完整內容（不截斷）"""
+    if not text:
+        return ""
+    text = re.sub(r'\s+', ' ', text.replace('\n', '，')).strip()
+    filler_words = ['的話', '就是說', '就是', '然後呢', '然後', '呢', '啊', '喔', '哦', '嗯', '這樣子']
+    for fw in filler_words:
+        text = text.replace(fw, '')
+    text = re.sub(r'，+', '，', text).strip('，、 ').strip()
+    return text
+
 def merge_category_items(items, category_name, manual_items=None):
     """
     將同類別多筆項目彙整成一行重點：
@@ -310,7 +321,7 @@ def merge_category_items(items, category_name, manual_items=None):
         status = item.get('status', '')
         progress = status_to_progress(status)
         # 組合重點：內容 + 重要備註（截斷）
-        note_short = truncate(note, 25) if note else ""
+        note_short = clean_note(note) if note else ""
         summary = content + (f"（{note_short}）" if note_short else "")
         all_items.append({"summary": summary, "progress": progress, "status": status})
 
@@ -332,7 +343,7 @@ def merge_category_items(items, category_name, manual_items=None):
         return [(category_name, all_items[0]['summary'], all_items[0]['progress'])]
 
     # 2~3筆：串接重點摘要
-    summaries = [truncate(i['summary'], 25) for i in all_items]
+    summaries = [clean_note(i['summary']) for i in all_items]
     if len(all_items) <= 3:
         merged = "；".join(summaries)
     else:
@@ -347,7 +358,7 @@ def build_work_table(work_log, manual, kpi):
     ai_items = work_log.get("AI creation", [])
     ai_manual = manual.get("ai_work", [])
     for item in ai_items:
-        note_short = truncate(item.get('note', ''), 25)
+        note_short = clean_note(item.get('note', ''))
         suffix = f"（{note_short}）" if note_short else ""
         progress = status_to_progress(item.get('status', ''))
         rows.append(f"| AI工具 | {item['content']}{suffix} | {progress} | |")
@@ -453,7 +464,7 @@ def select_top3(work_log, manual, kpi):
             content = item.get("content", "").strip()
             # 備註截短取重點
             note_raw = item.get("note", "") or item.get("value", "") or default_value
-            note = truncate(note_raw, 40)
+            note = clean_note(note_raw)
             status = item.get("status", "") or item.get("progress", "")
             if content:
                 candidates.append({"content": content, "value": note, "status": status})
@@ -648,3 +659,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
