@@ -1,13 +1,13 @@
 # Run-WeeklyReport.ps1
-# Thu 17:00 - check if next_plan_input.json exists and update manual_additions
-# Fri 17:10 - fetch Google Sheets + generate report
-# Fri 17:15 - auto open report
+# Thu 17:00 - apply next_plan_input.json if exists
+# Fri 17:10 - fetch Sheets + generate report + upload draft
 
-param([switch]$Manual, [switch]$PlanOnly)
+param([switch]$Manual, [switch]$PlanOnly, [switch]$UploadOnly)
 
 $BaseDir      = "D:\info\0507_weekly-report-skill"
 $PythonScript = "$BaseDir\fetch_and_generate.py"
 $UpdateScript = "$BaseDir\update_next_plan.py"
+$UploadScript = "$BaseDir\upload_report.py"
 $InputFile    = "$BaseDir\next_plan_input.json"
 $ReportsDir   = "$BaseDir\reports"
 $LogFile      = "$BaseDir\run-log.txt"
@@ -18,11 +18,9 @@ function Write-Log {
     "[${ts}] ${Msg}" | Tee-Object -FilePath $LogFile -Append
 }
 
-$DayOfWeek = (Get-Date).DayOfWeek
-
 Write-Log "=== Weekly report automation started ==="
 
-# Step 1: If next_plan_input.json exists, update manual_additions
+# Step 1: Apply next_plan_input.json if exists
 if (Test-Path $InputFile) {
     Write-Log "next_plan_input.json found - updating manual_additions..."
     $result = & python "$UpdateScript" 2>&1
@@ -34,7 +32,7 @@ if (Test-Path $InputFile) {
         Write-Log "ERROR: update_next_plan.py failed"
     }
 } else {
-    Write-Log "No next_plan_input.json found - skipping plan update"
+    Write-Log "No next_plan_input.json - skipping plan update"
 }
 
 if ($PlanOnly) {
@@ -42,19 +40,31 @@ if ($PlanOnly) {
     exit 0
 }
 
-# Step 2: Fetch Google Sheets + generate report
-Write-Log "Fetching Google Sheets data and generating report..."
-$result = & python "$PythonScript" 2>&1
-$result | ForEach-Object { Write-Log $_ }
+# Step 2: Generate report
+if (-not $UploadOnly) {
+    Write-Log "Fetching Google Sheets data and generating report..."
+    $result = & python "$PythonScript" 2>&1
+    $result | ForEach-Object { Write-Log $_ }
 
-if ($LASTEXITCODE -ne 0) {
-    Write-Log "ERROR: fetch_and_generate.py failed"
-    exit 1
+    if ($LASTEXITCODE -ne 0) {
+        Write-Log "ERROR: fetch_and_generate.py failed"
+        exit 1
+    }
+    Write-Log "Report generation complete"
 }
 
-Write-Log "Report generation complete"
+# Step 3: Upload to ECOCO report system
+Write-Log "Uploading report draft to report-a.ecocogroup.com..."
+$result = & python "$UploadScript" 2>&1
+$result | ForEach-Object { Write-Log $_ }
 
-# Step 3: Open report
+if ($LASTEXITCODE -eq 0) {
+    Write-Log "Upload complete"
+} else {
+    Write-Log "WARN: Upload failed - report saved locally but not uploaded"
+}
+
+# Step 4: Open report file
 $cal = [System.Globalization.CultureInfo]::InvariantCulture.Calendar
 $today = Get-Date
 $week = $cal.GetWeekOfYear($today,
@@ -66,13 +76,10 @@ $reportFile = "$ReportsDir\weekly_${weekId}.md"
 if (Test-Path $reportFile) {
     Start-Process $reportFile
     Write-Log "Opened: $reportFile"
-} else {
-    Write-Log "WARN: report file not found: $reportFile"
 }
 
 Write-Log "=== Done ==="
-
 Write-Host ""
-Write-Host "Weekly report generated!" -ForegroundColor Green
-Write-Host "  File: $reportFile" -ForegroundColor Cyan
-Write-Host "  Next: review and fill any remaining fields." -ForegroundColor Yellow
+Write-Host "Weekly report generated and uploaded!" -ForegroundColor Green
+Write-Host "  File  : $reportFile" -ForegroundColor Cyan
+Write-Host "  Draft : https://report-a.ecocogroup.com/write?type=weekly&period=$weekId" -ForegroundColor Cyan

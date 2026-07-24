@@ -1,0 +1,6 @@
+service_account.json
+*.log
+run-log.txt
+*_debug.txt
+monthly-report-skill/
+weekly-report-skill/
