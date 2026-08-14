@@ -28,7 +28,22 @@ def main():
         sys.exit(1)
 
     with open(INPUT_PATH, "r", encoding="utf-8") as f:
-        inp = json.load(f)
+        raw_text = f.read()
+    try:
+        inp = json.loads(raw_text)
+    except json.JSONDecodeError as e:
+        print(f"[ERROR] next_plan_input.json 格式錯誤，無法解析")
+        print(f"[ERROR] 錯誤位置：第 {e.lineno} 行，第 {e.colno} 欄")
+        print(f"[ERROR] 錯誤原因：{e.msg}")
+        lines = raw_text.splitlines()
+        start = max(0, e.lineno - 2)
+        end = min(len(lines), e.lineno + 1)
+        print(f"[ERROR] 附近內容（第 {start+1}~{end} 行）：")
+        for i in range(start, end):
+            marker = ">>" if (i + 1) == e.lineno else "  "
+            print(f"[ERROR] {marker} {i+1}: {lines[i]}")
+        print(f"[ERROR] 常見原因：字串結尾多打或少打引號、忘記加逗號、括號沒對齊")
+        sys.exit(1)
 
     week_id   = inp.get("week_id", get_week_id())
     next_plan = inp.get("next_plan", [])
