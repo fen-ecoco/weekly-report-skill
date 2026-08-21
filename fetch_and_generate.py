@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """
 ECOCO Weekly Report - Auto Fetch from Google Sheets
 fetch_and_generate.py
@@ -344,10 +344,7 @@ def merge_category_items(items, category_name, manual_items=None):
 
     # 2~3筆：串接重點摘要
     summaries = [clean_note(i['summary']) for i in all_items]
-    if len(all_items) <= 3:
-        merged = "；".join(summaries)
-    else:
-        merged = "；".join(summaries[:3]) + f"（等{len(all_items)}項）"
+    merged = "；".join(summaries)
 
     return [(category_name, merged, main_progress)]
 
@@ -384,7 +381,7 @@ def build_work_table(work_log, manual, kpi):
     # 設定工作 — 彙整
     biz_items = work_log.get("業務", [])
     biz_manual = manual.get("biz_work", [])
-    for cat, content, progress in merge_category_items(biz_items, "設定工作", biz_manual):
+    for cat, content, progress in merge_category_items(biz_items, "業務", biz_manual):
         rows.append(f"| {cat} | {content} | {progress} | |")
 
     # 其他 — 彙整
