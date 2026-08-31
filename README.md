@@ -218,6 +218,7 @@ A：存檔時記事本會自動加 .txt，需選「存檔類型：所有檔案�
 | v2.3 | 2026/07 | 新增排程關機補跑機制（StartWhenAvailable），電腦開機後自動補執行錯過的排程 |
 | v2.4 | 2026/07 | 新增 upload_report.py 自動上傳草稿功能，並整合進 Run-WeeklyReport.ps1 主流程；修正 upload_report.py 中 main() 缺少呼叫 upload_report() 導致 NameError 的問題；確認排程任務對照：ECOCO_PlanUpdate_Thu（週四 17:00）、ECOCO_Report_Fri（週五 17:10，產出+上傳合併執行） |
 | v2.5 | 2026/08 | 修正 Service Account 憑證失效問題；update_next_plan.py 加強 JSON 解析錯誤訊息，直接顯示錯誤行號與附近內容，方便快速定位問題 |
+| v2.6 | 2026/08 | 修正業務類別標籤誤標為「設定工作」問題；彙整項目移除筆數截斷限制，改為完整列出不再顯示「等X項」；「須協調與幫助」改為僅讀取 next_plan_input.json 資料（不再抓 Sheets），同項目跨週比對取最早提出日期；週報「期間」與「工作日」改為依 Sheets 實際資料日期計算，不受工作內容欄位是否填寫影響 |
 
 ---
 
