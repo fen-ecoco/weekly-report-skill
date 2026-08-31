@@ -4,3 +4,4 @@ run-log.txt
 *_debug.txt
 monthly-report-skill/
 weekly-report-skill/
+__pycache__/
