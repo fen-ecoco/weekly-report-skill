@@ -201,9 +201,10 @@ def fetch_work_log(sheet, mon, fri):
         "客服量": [],
         "其他": [],
     }
+    all_week_dates = set()
 
     if not rows:
-        return result
+        return result, all_week_dates
 
     data_rows = rows[1:] if rows else []
 
@@ -233,6 +234,7 @@ def fetch_work_log(sheet, mon, fri):
             continue
         if not (mon.date() <= row_date <= fri.date()):
             continue
+        all_week_dates.add(row_date)
 
         category = str(row[1]).strip() if len(row) > 1 else ""
         content  = str(row[2]).strip() if len(row) > 2 else ""
@@ -254,7 +256,7 @@ def fetch_work_log(sheet, mon, fri):
 
     total = sum(len(v) for v in result.values())
     print("[OK] Work log fetched: " + str(total) + " entries")
-    return result
+    return result, all_week_dates
 
 # ─────────────────────────────────────────
 # Load manual additions (hand-filled JSON)
@@ -273,6 +275,28 @@ def load_manual(week_id):
 # ─────────────────────────────────────────
 # Build Markdown
 # ─────────────────────────────────────────
+def load_all_manual():
+    """讀取 manual_additions.json 全部週次資料，用於跨週比對"""
+    path = CONFIG["manual_file"]
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except:
+        return {}
+
+def find_earliest_raised(all_manual, content):
+    """在全部週次的 help 紀錄中，找出同樣 content 最早出現的 raised 日期"""
+    earliest = None
+    for wk, wdata in all_manual.items():
+        for h in wdata.get("help", []):
+            if h.get("content", "") == content:
+                r = h.get("raised", "")
+                if r and (earliest is None or r < earliest):
+                    earliest = r
+    return earliest
+
 def status_to_progress(status):
     """Map sheet status text to progress display matching week_24 style."""
     if status in ("達成", "完成"):
@@ -392,19 +416,22 @@ def build_work_table(work_log, manual, kpi):
 
     return "\n".join(rows) if rows else "| （本週無記錄） | | | |"
 
-def build_help_table(work_log, manual):
-    items = work_log.get("需協調與幫助", [])
+def build_help_table(manual, week_id=None):
+    """僅使用 next_plan_input.json -> manual_additions.json 的 help 資料，不抓 Sheets。
+    同樣 content 跨週出現時，提出日期沿用最早一次的 raised；預計完成日一律採用當週的 due。"""
     manual_items = manual.get("help", [])
-    if not items and not manual_items:
+    if not manual_items:
         return "無"
+    all_manual = load_all_manual()
     header = "| 項目 | 協作部門 | 提出日期 | 預計完成日 | 進度 |\n| --- | --- | --- | --- | --- |"
     rows = []
-    for item in items:
-        dept = item.get('dept', '') or '—'
-        status = item.get('status', '') or '追蹤中'
-        rows.append(f"| {item['content']} | {dept} | {item['date']} | 待確認 | {status} |")
     for item in manual_items:
-        rows.append(f"| {item.get('content','')} | {item.get('dept','—')} | {item.get('raised','')} | {item.get('due','待確認')} | {item.get('status','追蹤中')} |")
+        content = item.get('content', '')
+        dept = item.get('dept', '') or '—'
+        due = item.get('due', '待確認')
+        status = item.get('status', '') or '追蹤中'
+        raised = find_earliest_raised(all_manual, content) or item.get('raised', '')
+        rows.append(f"| {content} | {dept} | {raised} | {due} | {status} |")
     return header + "\n" + "\n".join(rows)
 
 def build_ai_effect(kpi, manual):
@@ -524,30 +551,27 @@ def select_top3(work_log, manual, kpi):
         lines.append(f"{i}. {c['content']}，{value_text}。")
     return "\n".join(lines)
 
-def generate_report(week_id, mon, fri, kpi, work_log, manual):
+def generate_report(week_id, mon, fri, kpi, work_log, manual, all_week_dates=None):
     week_num = get_iso_week(mon)
     next_week = week_num + 1
     mon_str = mon.strftime("%m/%d")
     fri_str = fri.strftime("%m/%d")
 
     work_table = build_work_table(work_log, manual, kpi)
-    help_table = build_help_table(work_log, manual)
+    help_table = build_help_table(manual, week_id)
     eff_rows, total_hrs = build_ai_effect(kpi, manual)
     next_table = build_next_plan(manual)
 
-    # Calculate actual working days (Mon-Fri only, up to today if this week is current/future)
-    today = datetime.datetime.now().date()
-    last_day = min(fri.date(), today) if mon.date() <= today <= fri.date() else fri.date()
-    if today < mon.date():
-        last_day = fri.date()  # past week being regenerated, show full range
-    work_days = 0
-    d = mon.date()
-    while d <= last_day:
-        if d.weekday() < 5:  # Mon-Fri
-            work_days += 1
-        d += datetime.timedelta(days=1)
-
-    period_str = f"{mon.strftime('%Y/%m/%d')} ~ {last_day.strftime('%Y/%m/%d')}（本週工作日：{work_days}日）"
+    # Calculate period & working days from ALL dates present in Sheets this week
+    # (independent of whether the 工作內容 cell was filled in)
+    found_dates = all_week_dates if all_week_dates else set()
+    if found_dates:
+        first_day = min(found_dates)
+        last_day = max(found_dates)
+        work_days = len({d for d in found_dates if d.weekday() < 5})
+        period_str = f"{first_day.strftime('%Y/%m/%d')} ~ {last_day.strftime('%Y/%m/%d')}（本週工作日：{work_days}日）"
+    else:
+        period_str = f"{mon.strftime('%Y/%m/%d')} ~ {mon.strftime('%Y/%m/%d')}（本週工作日：0日）"
 
     # Top 3: score all completed-work items by impact keywords/numbers, pick highest
     top3 = select_top3(work_log, manual, kpi)
@@ -638,11 +662,11 @@ def main():
     # Fetch data
     sheet = get_sheets_service()
     kpi = fetch_kpi(sheet, mon, fri)
-    work_log = fetch_work_log(sheet, mon, fri)
+    work_log, all_week_dates = fetch_work_log(sheet, mon, fri)
     manual = load_manual(week_id)
 
     # Generate report
-    md = generate_report(week_id, mon, fri, kpi, work_log, manual)
+    md = generate_report(week_id, mon, fri, kpi, work_log, manual, all_week_dates)
 
     # Save
     out_dir = Path(CONFIG["output_dir"])
@@ -656,4 +680,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
