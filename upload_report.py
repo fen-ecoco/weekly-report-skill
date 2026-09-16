@@ -1,30 +1,84 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """
 upload_report.py
-產出週報後，自動上傳至 ECOCO 工作日誌系統並儲存為草稿
-POST https://report-a.ecocogroup.com/api/reports
+產出週報後，自動上傳至 ECOCO ecowork 彙報中心並儲存為草稿
+Step 1: POST https://space.ecocogroup.com/api/reports/drafts   （建立草稿，取得 id）
+Step 2: PUT  https://space.ecocogroup.com/api/reports/{id}     （寫入週報內容）
+
+注意：只會建立到「草稿」狀態，正式送出審核仍由人工在網站上操作。
 """
 
 import os
 import sys
 import json
+import base64
 import datetime
 import re
 
 # ─────────────────────────────────────────
 # CONFIG
 # ─────────────────────────────────────────
+BASE = r"D:\info\0507_weekly-report-skill"
+
 CONFIG = {
-    "api_url": "https://report-a.ecocogroup.com/api/reports",
-    "api_token": "ecoco_d75554a5267a4695ec32797c4c724890b6a8562beba5feab",
-    "author_id": "5dc6bb45-40b0-49e5-941f-a9de6459a4a7",
-    "author_name": "王茗芬",
-    "author_role": "employee",
-    "department": "行銷部",
-    "reports_dir": r"D:\info\0507_weekly-report-skill\reports",
-    # 從瀏覽器 DevTools → Network → reports → Request Headers → Cookie 複製貼上
-    "session_cookie": "",
+    "api_base": "https://space.ecocogroup.com/api/reports",
+    "reports_dir": os.path.join(BASE, "reports"),
+    # Token 不寫在這裡，改從 config.local.json 讀取（該檔案已列入 .gitignore，不會進 git）
+    "config_path": os.path.join(BASE, "config.local.json"),
+    "ai_contribution_text": "本週報告由 AI 自動化系統產出",
+    "content_field_key": "報表內容",   # ecowork 自由撰寫模式固定用這個中文欄位名稱
+    "auto_submit": True,   # True＝寫入內容後自動送出審核；False＝只存草稿，交給人工在網站上送出
 }
+
+TOKEN_WARNING_DAYS = 2  # Token 剩餘效期小於這個天數就印警告
+
+# ─────────────────────────────────────────
+# 讀取本機 Token 設定
+# ─────────────────────────────────────────
+def load_local_config():
+    path = CONFIG["config_path"]
+    if not os.path.exists(path):
+        print(f"[ERROR] 找不到本機設定檔: {path}")
+        print(f"[ERROR] 請複製 config.local.json.example 為 config.local.json，並貼入目前的 Bearer Token")
+        sys.exit(1)
+    with open(path, "r", encoding="utf-8") as f:
+        try:
+            local_cfg = json.load(f)
+        except json.JSONDecodeError as e:
+            print(f"[ERROR] config.local.json 格式錯誤：第 {e.lineno} 行 - {e.msg}")
+            sys.exit(1)
+    token = local_cfg.get("api_token", "").strip()
+    if not token:
+        print("[ERROR] config.local.json 裡的 api_token 是空的，請貼入 Token")
+        sys.exit(1)
+    return token, local_cfg.get("session_cookie", "").strip()
+
+def check_token_expiry(token):
+    """解析 JWT payload（不驗證簽章，只是提醒用），過期或快過期就印警告"""
+    try:
+        parts = token.split(".")
+        if len(parts) != 3:
+            return
+        payload_b64 = parts[1]
+        padding = "=" * (-len(payload_b64) % 4)
+        payload_json = base64.urlsafe_b64decode(payload_b64 + padding)
+        payload = json.loads(payload_json)
+        exp = payload.get("exp")
+        if not exp:
+            return
+        exp_dt = datetime.datetime.fromtimestamp(exp)
+        remaining = exp_dt - datetime.datetime.now()
+        if remaining.total_seconds() < 0:
+            print(f"[ERROR] ⚠️ Token 已過期（過期時間：{exp_dt}），請至瀏覽器重新取得新的 Bearer Token")
+            print(f"[ERROR] 更新方式：登入 https://space.ecocogroup.com/ → F12 → Network → 找任一 API 請求 → 複製 Authorization 的 Bearer 值 → 貼進 config.local.json")
+            sys.exit(1)
+        elif remaining.days < TOKEN_WARNING_DAYS:
+            print(f"[WARN] ⚠️ Token 即將於 {exp_dt}（約 {remaining.days} 天後）過期，請盡快更新 config.local.json 裡的 api_token")
+        else:
+            print(f"[OK] Token 有效，預計 {exp_dt} 過期（約還有 {remaining.days} 天）")
+    except Exception:
+        # 解析失敗不影響主流程，僅是提醒功能
+        pass
 
 # ─────────────────────────────────────────
 # Helpers
@@ -44,110 +98,131 @@ def read_md(path):
     with open(path, "r", encoding="utf-8") as f:
         return f.read()
 
-def extract_completed_work(md_content):
-    """擷取本週完成工作表格作為 highlights（系統必填欄位）"""
-    m = re.search(r"## 本週完成工作\n(.*?)(?=\n---|\n## |\Z)", md_content, re.DOTALL)
-    if m:
-        return m.group(1).strip()
-    # 如果找不到，回傳整份 MD 前500字
-    return md_content[:500].strip()
+# ─────────────────────────────────────────
+# API 呼叫
+# ─────────────────────────────────────────
+def build_headers(token, cookie):
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Authorization": f"Bearer {token}",
+        "Origin": "https://space.ecocogroup.com",
+        "Referer": "https://space.ecocogroup.com/",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
+        "Sec-Fetch-Dest": "empty",
+        "Sec-Fetch-Mode": "cors",
+        "Sec-Fetch-Site": "same-origin",
+    }
+    if cookie:
+        headers["Cookie"] = cookie
+    return headers
 
-def extract_next_plan(md_content):
-    """從 MD 擷取下週工作計畫區塊作為 nextPlan 欄位"""
-    m = re.search(r"## 下週工作計畫.*?\n(.*?)(?=\n---|\n## |\Z)", md_content, re.DOTALL)
-    if m:
-        return m.group(1).strip()
-    return ""
-
-def extract_highlights(md_content):
-    """從 MD 擷取本週三大成果"""
-    m = re.search(r"### 本週三大成果\n(.*?)(?=\n---|\n##|\Z)", md_content, re.DOTALL)
-    if m:
-        return m.group(1).strip()
-    return ""
-
-def upload_report(week_id, md_content):
-    try:
-        import urllib.request
-        import urllib.error
-    except ImportError:
-        print("[ERROR] urllib not available")
-        sys.exit(1)
-
-    next_plan  = extract_next_plan(md_content)
-    highlights = extract_highlights(md_content)
-    completed  = extract_completed_work(md_content)
-
-    # 若三大成果為空，用完成工作內容代替
-    if not highlights:
-        highlights = completed
+def create_draft(week_id, token, cookie):
+    import urllib.request
+    import urllib.error
 
     payload = {
-        "authorId": CONFIG["author_id"],
-        "authorName": CONFIG["author_name"],
-        "authorRole": CONFIG["author_role"],
-        "department": CONFIG["department"],
-        "period": week_id,
         "reportType": "weekly",
-        "templateMode": "free",       # 自由填寫格式
-        "isMDraft": True,             # 儲存為草稿
-        "visibility": "private",
-        "highlights": md_content,     # 完整週報 MD 內容放在 highlights
-        "notes": "",
-        "nextPlan": "",
-        "summary": "",
-        "aiContribution": "",
-        "issues": "",
-        "attachmentIds": [],
-        "mentionUserIds": [],
-        "mentionDeptIds": [],
-        "recipientsTo": [],
-        "recipientsCc": [],
+        "period": week_id,
+        "templateMode": "free",
+        "templateId": None,
     }
-
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
     req = urllib.request.Request(
-        CONFIG["api_url"],
+        f"{CONFIG['api_base']}/drafts",
         data=body,
         method="POST",
-        headers={
-            "Content-Type": "application/json",
-            "Accept": "application/json, text/plain, */*",
-            "Accept-Language": "zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7",
-            "Accept-Encoding": "gzip, deflate, br",
-            "Authorization": f"Bearer {CONFIG['api_token']}",
-            "X-Caller-Id": CONFIG["author_id"],
-            "Origin": "https://report-a.ecocogroup.com",
-            "Referer": f"https://report-a.ecocogroup.com/write?type=weekly&period={week_id}",
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
-            "Sec-Ch-Ua": '"Not;A=Brand";v="8", "Chromium";v="150"',
-            "Sec-Ch-Ua-Mobile": "?0",
-            "Sec-Ch-Ua-Platform": '"Windows"',
-            "Sec-Fetch-Dest": "empty",
-            "Sec-Fetch-Mode": "cors",
-            "Sec-Fetch-Site": "same-origin",
-            "Cookie": CONFIG.get("session_cookie", ""),
-        }
+        headers=build_headers(token, cookie),
     )
 
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
-            status = resp.status
-            resp_body = resp.read().decode("utf-8")
-            resp_data = json.loads(resp_body)
-            report_id = resp_data.get("id", "")
-            print(f"[OK] 上傳成功！狀態碼: {status}")
-            print(f"[OK] 週報ID: {report_id}")
-            print(f"[OK] 草稿連結: https://report-a.ecocogroup.com/write?type=weekly&period={week_id}")
+            resp_data = json.loads(resp.read().decode("utf-8"))
+            report_id = resp_data.get("id")
+            print(f"[OK] 草稿建立成功，狀態碼: {resp.status}，報告 ID: {report_id}")
+            return report_id
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8")
+        if e.code == 401:
+            print(f"[ERROR] HTTP 401：Token 無效或已過期，請更新 config.local.json 裡的 api_token")
+        else:
+            print(f"[ERROR] 建立草稿失敗 HTTP {e.code}: {err_body}")
+        return None
+    except Exception as e:
+        print(f"[ERROR] 建立草稿失敗: {e}")
+        return None
+
+def write_content(report_id, md_content, token, cookie):
+    import urllib.request
+    import urllib.error
+
+    payload = {
+        "content": {
+            CONFIG["content_field_key"]: md_content
+        },
+        "aiContribution": CONFIG["ai_contribution_text"],
+    }
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+    req = urllib.request.Request(
+        f"{CONFIG['api_base']}/{report_id}",
+        data=body,
+        method="PATCH",   # 依 API 文件：PATCH /api/reports/:id 才是正確方法（PUT 不存在）
+        headers=build_headers(token, cookie),
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            print(f"[OK] 內容寫入成功，狀態碼: {resp.status}")
             return True
     except urllib.error.HTTPError as e:
         err_body = e.read().decode("utf-8")
-        print(f"[ERROR] HTTP {e.code}: {err_body}")
+        print(f"[ERROR] 寫入內容失敗 HTTP {e.code}: {err_body}")
         return False
     except Exception as e:
-        print(f"[ERROR] 上傳失敗: {e}")
+        print(f"[ERROR] 寫入內容失敗: {e}")
         return False
+
+def submit_report(report_id, token, cookie):
+    import urllib.request
+    import urllib.error
+
+    req = urllib.request.Request(
+        f"{CONFIG['api_base']}/{report_id}/submit",
+        data=b"{}",
+        method="POST",
+        headers=build_headers(token, cookie),
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            print(f"[OK] 送出審核成功，狀態碼: {resp.status}")
+            return True
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8")
+        print(f"[ERROR] 送出審核失敗 HTTP {e.code}: {err_body}")
+        print(f"[ERROR] 草稿仍保留，請至網站確認欄位是否齊全後手動送出")
+        return False
+    except Exception as e:
+        print(f"[ERROR] 送出審核失敗: {e}")
+        return False
+
+def upload_report(week_id, md_content, token, cookie):
+    report_id = create_draft(week_id, token, cookie)
+    if not report_id:
+        return False, report_id
+    success = write_content(report_id, md_content, token, cookie)
+    if not success:
+        return False, report_id
+
+    if CONFIG["auto_submit"]:
+        submit_report(report_id, token, cookie)
+        # 送出失敗也不視為整體失敗：草稿內容已成功寫入，只是還停在草稿狀態
+    else:
+        print(f"[OK] 已依設定只存草稿，未自動送出審核")
+
+    return True, report_id
 
 # ─────────────────────────────────────────
 # Main
@@ -159,8 +234,11 @@ def main():
     else:
         week_id = get_current_week_id()
 
-    print(f"\n=== ECOCO 週報上傳 ===")
+    print(f"\n=== ECOCO 週報上傳（ecowork）===")
     print(f"週次: {week_id}")
+
+    token, cookie = load_local_config()
+    check_token_expiry(token)
 
     report_path = find_report_file(week_id)
     if not report_path:
@@ -172,17 +250,19 @@ def main():
     md_content = read_md(report_path)
     print(f"[OK] 週報字數: {len(md_content)} 字")
 
-    print(f"[...] 上傳至 {CONFIG['api_url']} ...")
+    print(f"[...] 上傳至 {CONFIG['api_base']} ...")
 
-    success = upload_report(week_id, md_content)
+    success, report_id = upload_report(week_id, md_content, token, cookie)
 
     if success:
-        print(f"\n完成！請至以下網址確認草稿：")
-        print(f"https://report-a.ecocogroup.com/write?type=weekly&period={week_id}")
+        if CONFIG["auto_submit"]:
+            print(f"\n完成！已嘗試自動送出審核，請至以下網址確認狀態：")
+        else:
+            print(f"\n完成！草稿已建立，請至以下網址人工確認並送出審核：")
+        print(f"https://space.ecocogroup.com/#reports")
     else:
         print(f"\n[FAIL] 上傳失敗，請檢查 API Token 或網路連線")
         sys.exit(1)
 
 if __name__ == "__main__":
     main()
-

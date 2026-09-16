@@ -1,0 +1,4 @@
+{
+  "api_token": "貼上從瀏覽器 DevTools 複製的 Bearer JWT Token（不含 'Bearer ' 前綴）",
+  "session_cookie": "非必要，如果之後遇到被 Cloudflare 擋，才需要從 DevTools 複製 Cookie 貼在這裡"
+}
