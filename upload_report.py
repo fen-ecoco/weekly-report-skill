@@ -147,6 +147,10 @@ def create_draft(week_id, token, cookie):
         err_body = e.read().decode("utf-8")
         if e.code == 401:
             print(f"[ERROR] HTTP 401：Token 無效或已過期，請更新 config.local.json 裡的 api_token")
+        elif e.code == 409:
+            print(f"[ERROR] HTTP 409：本期（{week_id}）在 ecowork 上已送出審核或狀態更後面，無法建立/覆蓋草稿")
+            print(f"[ERROR] 請至 https://space.ecocogroup.com/#reports 人工確認該期報告的狀態")
+            print(f"[ERROR] 原始回應: {err_body}")
         else:
             print(f"[ERROR] 建立草稿失敗 HTTP {e.code}: {err_body}")
         return None
