@@ -1,0 +1,213 @@
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-sans)}
+.wrap{padding:1rem 0;max-width:660px}
+.hdr{display:flex;align-items:center;gap:10px;padding-bottom:12px;border-bottom:2px solid #FF5000;margin-bottom:1.5rem}
+.dot{width:10px;height:10px;border-radius:50%;background:#FF5000;flex-shrink:0}
+.hdr h1{font-size:15px;font-weight:500;color:var(--color-text-primary)}
+.badge{margin-left:auto;font-size:11px;padding:3px 10px;border-radius:20px;background:#FFF3EC;color:#993C1D;font-weight:500;white-space:nowrap}
+.sec{margin-bottom:1.5rem}
+.sec-label{font-size:11px;font-weight:500;letter-spacing:.06em;color:#FF5000;margin-bottom:8px}
+.col-hdr{display:grid;grid-template-columns:108px 1fr 108px 96px 30px;gap:5px;padding:0 10px;margin-bottom:4px}
+.col-hdr span{font-size:10px;color:var(--color-text-secondary)}
+.rows{display:flex;flex-direction:column;gap:7px;margin-bottom:8px}
+.pr{display:grid;grid-template-columns:108px 1fr 108px 96px 30px;gap:5px;align-items:center;background:var(--color-background-secondary);border-radius:var(--border-radius-md);padding:7px 10px}
+.pr select,.pr input[type=text]{background:transparent;border:none;border-bottom:.5px solid var(--color-border-secondary);font-size:12px;color:var(--color-text-primary);font-family:var(--font-sans);padding:2px 0;outline:none;width:100%}
+.pr select:focus,.pr input[type=text]:focus{border-bottom-color:#FF5000}
+.pw{position:relative}
+.sugg{display:none;position:absolute;top:100%;left:0;right:0;background:var(--color-background-primary);border:.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);z-index:20;margin-top:2px;max-height:160px;overflow-y:auto}
+.sugg.open{display:block}
+.sopt{padding:6px 10px;font-size:12px;color:var(--color-text-primary);cursor:pointer}
+.sopt:hover{background:var(--color-background-secondary)}
+.del{background:transparent;border:none;cursor:pointer;color:var(--color-text-secondary);font-size:15px;display:flex;align-items:center;justify-content:center;padding:0;height:26px}
+.del:hover{color:#E24B4A}
+.add-btn{width:100%;padding:7px;background:transparent;border:.5px dashed var(--color-border-secondary);border-radius:var(--border-radius-md);font-size:12px;color:var(--color-text-secondary);cursor:pointer;margin-bottom:1.5rem}
+.add-btn:hover{background:var(--color-background-secondary)}
+.hcol{display:grid;grid-template-columns:1fr 76px 76px 76px 60px 30px;gap:5px;padding:0 10px;margin-bottom:4px}
+.hcol span{font-size:10px;color:var(--color-text-secondary)}
+.hr{display:grid;grid-template-columns:1fr 76px 76px 76px 60px 30px;gap:5px;align-items:center;background:var(--color-background-secondary);border-radius:var(--border-radius-md);padding:7px 10px;margin-bottom:7px}
+.hr input{background:transparent;border:none;border-bottom:.5px solid var(--color-border-secondary);font-size:12px;color:var(--color-text-primary);font-family:var(--font-sans);padding:2px 0;outline:none;width:100%}
+.hr input:focus{border-bottom-color:#FF5000}
+.divider{border:none;border-top:.5px solid var(--color-border-tertiary);margin:1.5rem 0}
+.gen-btn{width:100%;padding:12px;background:#FF5000;color:#fff;border:none;border-radius:var(--border-radius-lg);font-size:14px;font-weight:500;cursor:pointer;margin-bottom:1rem;transition:opacity .15s}
+.gen-btn:hover{opacity:.88}
+.out{display:none;border-radius:var(--border-radius-lg);overflow:hidden;margin-top:.5rem}
+.out.show{display:block}
+.out-tab{display:flex;border-bottom:.5px solid var(--color-border-tertiary)}
+.tab{padding:8px 14px;font-size:12px;cursor:pointer;color:var(--color-text-secondary);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab.active{color:#FF5000;border-bottom-color:#FF5000;font-weight:500}
+.panel{display:none;background:var(--color-background-secondary);padding:12px}
+.panel.active{display:block}
+.panel pre{font-size:11px;font-family:var(--font-mono);white-space:pre-wrap;word-break:break-word;color:var(--color-text-primary);line-height:1.6;max-height:200px;overflow-y:auto}
+.copy-btn{margin-top:8px;padding:5px 12px;font-size:12px;background:transparent;border:.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);cursor:pointer;color:var(--color-text-secondary)}
+.copy-btn:hover{background:var(--color-background-primary)}
+.step-box{background:var(--color-background-secondary);border-radius:var(--border-radius-md);padding:12px 14px;font-size:12px;color:var(--color-text-secondary);line-height:1.8}
+.step-box strong{color:var(--color-text-primary)}
+.step-box code{font-family:var(--font-mono);font-size:11px;background:#FF500018;color:#993C1D;padding:1px 5px;border-radius:3px}
+</style>
+
+<div class="wrap">
+  <div class="hdr">
+    <div class="dot"></div>
+    <h1>下週工作計畫填寫</h1>
+    <span class="badge" id="badge">載入中...</span>
+  </div>
+
+  <div class="sec">
+    <div class="sec-label">下週工作計畫</div>
+    <div class="col-hdr"><span>類別</span><span>預計工作內容</span><span>預計完成日</span><span>目前進度</span><span></span></div>
+    <div class="rows" id="plan-rows"></div>
+    <button class="add-btn" onclick="addPlan()">＋ 新增一項</button>
+  </div>
+
+  <div class="sec">
+    <div class="sec-label">須協調與幫助（選填）</div>
+    <div class="hcol"><span>事項描述</span><span>協作部門</span><span>提出日期</span><span>預計完成日</span><span>狀態</span><span></span></div>
+    <div id="help-rows"></div>
+    <button class="add-btn" onclick="addHelp()">＋ 新增協調事項</button>
+  </div>
+
+  <hr class="divider">
+  <button class="gen-btn" onclick="generate()">產出下週計畫檔案 ↗</button>
+
+  <div class="out" id="out">
+    <div class="out-tab">
+      <div class="tab active" onclick="switchTab(0)">步驟說明</div>
+      <div class="tab" onclick="switchTab(1)">next_plan_input.json 內容</div>
+      <div class="tab" onclick="switchTab(2)">PowerShell 指令</div>
+    </div>
+    <div class="panel active" id="p0">
+      <div class="step-box">
+        <strong>每週四下班前操作（3步完成）</strong><br><br>
+        <strong>Step 1</strong> 點右側「next_plan_input.json 內容」頁籤 → 複製全文<br>
+        <strong>Step 2</strong> 開啟記事本，貼上內容，另存為：<br>
+        &nbsp;&nbsp;<code>D:\info\0507_weekly-report-skill\next_plan_input.json</code><br>
+        &nbsp;&nbsp;（存檔類型選「所有檔案」，避免變成 .txt）<br>
+        <strong>Step 3</strong> 儲存後關閉即可，週四 17:00 排程自動寫入 JSON<br><br>
+        <strong>每週五 17:10</strong> 排程自動抓取 Sheets + 整合計畫 → 產出週報<br>
+        <strong>每週五 17:15</strong> 週報自動開啟供確認
+      </div>
+    </div>
+    <div class="panel" id="p1">
+      <pre id="json-out"></pre>
+      <button class="copy-btn" onclick="copyText('json-out', this)"><i class="ti ti-copy" aria-hidden="true"></i> 複製 JSON</button>
+    </div>
+    <div class="panel" id="p2">
+      <pre id="ps-out"></pre>
+      <button class="copy-btn" onclick="copyText('ps-out', this)"><i class="ti ti-copy" aria-hidden="true"></i> 複製指令</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const CATS = ['AI工具','設定工作','客服營運','人才培育','學習成長','其他'];
+const SUGGS = ['進行中','持續執行','已排程','待確認','10%','20%','25%','30%','40%','50%','60%','70%','75%','80%','90%','95%','100%'];
+
+function getWeekId(off) {
+  const d = new Date();
+  const day = d.getDay()||7;
+  d.setDate(d.getDate()-day+1+off*7);
+  const jan4 = new Date(d.getFullYear(),0,4);
+  const s = new Date(jan4);
+  s.setDate(jan4.getDate()-((jan4.getDay()||7)-1));
+  const w = Math.round((d-s)/604800000)+1;
+  return d.getFullYear()+'-W'+String(w).padStart(2,'0');
+}
+
+function makeProg(val,uid) {
+  const opts = SUGGS.map(s=>`<div class="sopt" onmousedown="pick('${uid}','${s}')">${s}</div>`).join('');
+  return `<div class="pw"><input type="text" id="${uid}" value="${val}" placeholder="70% 或 進行中"
+    oninput="filt('${uid}')" onfocus="open_('${uid}')" onblur="close_('${uid}')">
+    <div class="sugg" id="s${uid}">${opts}</div></div>`;
+}
+
+function open_(id){filt(id);document.getElementById('s'+id).classList.add('open')}
+function close_(id){setTimeout(()=>{const e=document.getElementById('s'+id);if(e)e.classList.remove('open')},160)}
+function pick(id,v){document.getElementById(id).value=v;document.getElementById('s'+id).classList.remove('open')}
+function filt(id){
+  const q=document.getElementById(id).value.toLowerCase();
+  document.getElementById('s'+id).querySelectorAll('.sopt').forEach(o=>{
+    o.style.display=o.textContent.toLowerCase().includes(q)?'':'none';
+  });
+  document.getElementById('s'+id).classList.add('open');
+}
+
+let uid=0;
+function addPlan(cat='AI工具',work='',date='',prog='進行中'){
+  const id='u'+(uid++);
+  const r=document.createElement('div');r.className='pr';
+  r.innerHTML=`
+    <div><select>${CATS.map(c=>`<option${c===cat?' selected':''}>${c}</option>`).join('')}</select></div>
+    <div><input type="text" placeholder="描述預計完成的工作" value="${work}"></div>
+    <div><input type="text" placeholder="2026/06/30 或 持續執行" value="${date}"></div>
+    <div>${makeProg(prog,id)}</div>
+    <button class="del" onclick="this.closest('.pr').remove()"><i class="ti ti-x"></i></button>`;
+  document.getElementById('plan-rows').appendChild(r);
+}
+
+function addHelp(content='',dept='',raised='',due='待確認',status='追蹤中'){
+  const today=new Date().toLocaleDateString('zh-TW',{year:'numeric',month:'2-digit',day:'2-digit'});
+  const r=document.createElement('div');r.className='hr';
+  r.innerHTML=`
+    <input type="text" placeholder="需要協調的事項描述" value="${content}">
+    <input type="text" placeholder="資訊部" value="${dept}">
+    <input type="text" placeholder="${today}" value="${raised||today}">
+    <input type="text" placeholder="2026/06/30 或 待確認" value="${due}">
+    <input type="text" placeholder="追蹤中" value="${status}">
+    <button class="del" onclick="this.closest('.hr').remove()"><i class="ti ti-x"></i></button>`;
+  document.getElementById('help-rows').appendChild(r);
+}
+
+function getPlan(){
+  return [...document.querySelectorAll('#plan-rows .pr')].map(r=>{
+    const sel=r.querySelector('select');
+    const ins=r.querySelectorAll('input[type=text]');
+    return{cat:sel.value.trim(),work:ins[0].value.trim(),date:ins[1].value.trim()||'待確認',progress:ins[2].value.trim()||'進行中'};
+  }).filter(r=>r.work);
+}
+
+function getHelp(){
+  const today=new Date().toLocaleDateString('zh-TW',{year:'numeric',month:'2-digit',day:'2-digit'});
+  return [...document.querySelectorAll('#help-rows .hr')].map(r=>{
+    const ins=r.querySelectorAll('input');
+    return{content:ins[0].value.trim(),dept:ins[1].value.trim()||'—',raised:ins[2].value.trim()||today,due:ins[3].value.trim()||'待確認',status:ins[4].value.trim()||'追蹤中'};
+  }).filter(r=>r.content);
+}
+
+function generate(){
+  const weekId=getWeekId(0);
+  const plan=getPlan(),help=getHelp();
+  if(!plan.length){alert('請至少填入一項下週工作計畫');return;}
+
+  const obj={week_id:weekId,next_plan:plan,help:help};
+  const jsonStr=JSON.stringify(obj,null,2);
+
+  const ps=`python "D:\\info\\0507_weekly-report-skill\\update_next_plan.py"`;
+
+  document.getElementById('json-out').textContent=jsonStr;
+  document.getElementById('ps-out').textContent=ps;
+  document.getElementById('out').classList.add('show');
+  document.getElementById('out').scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+function switchTab(i){
+  document.querySelectorAll('.tab').forEach((t,j)=>t.classList.toggle('active',i===j));
+  document.querySelectorAll('.panel').forEach((p,j)=>p.classList.toggle('active',i===j));
+}
+
+function copyText(id,btn){
+  navigator.clipboard.writeText(document.getElementById(id).textContent).then(()=>{
+    const orig=btn.innerHTML;
+    btn.innerHTML='<i class="ti ti-check" aria-hidden="true"></i> 已複製';
+    setTimeout(()=>{btn.innerHTML=orig},2000);
+  });
+}
+
+const cur=getWeekId(0),nxt=getWeekId(1);
+document.getElementById('badge').textContent=cur+' → 填入 '+nxt+' 計畫';
+
+addPlan('AI工具','','','進行中');
+addPlan('設定工作','FB Meta Business AI持續優化特殊情境回覆模板','持續執行','進行中');
+addPlan('客服營運','持續處理APP客服信與FB Meta訊息','持續執行','進行中');
+</script>
