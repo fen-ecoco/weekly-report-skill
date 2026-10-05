@@ -1,17 +1,17 @@
 # -*- coding: utf-8 -*-
 """
 upload_report.py
-產出週報後，自動上傳至 ECOCO ecowork 彙報中心並儲存為草稿
+產出週報後，自動上傳至 ECOCO ecowork 彙報中心並儲存為草稿，再自動送出審核
 Step 1: POST https://space.ecocogroup.com/api/reports/drafts   （建立草稿，取得 id）
-Step 2: PUT  https://space.ecocogroup.com/api/reports/{id}     （寫入週報內容）
-
-注意：只會建立到「草稿」狀態，正式送出審核仍由人工在網站上操作。
+Step 2: PATCH https://space.ecocogroup.com/api/reports/{id}    （寫入週報內容）
+Step 3: POST https://space.ecocogroup.com/api/reports/{id}/submit （自動送出審核）
 """
 
 import os
 import sys
 import json
 import base64
+import shutil
 import datetime
 import re
 
@@ -23,6 +23,7 @@ BASE = r"D:\info\0507_weekly-report-skill"
 CONFIG = {
     "api_base": "https://space.ecocogroup.com/api/reports",
     "reports_dir": os.path.join(BASE, "reports"),
+    "backup_dir": r"D:\AI報告雲端備份",   # Google 雲端硬碟同步資料夾，每次產出週報同步備份一份
     # Token 不寫在這裡，改從 config.local.json 讀取（該檔案已列入 .gitignore，不會進 git）
     "config_path": os.path.join(BASE, "config.local.json"),
     "ai_contribution_text": "本週報告由 AI 自動化系統產出",
@@ -39,7 +40,7 @@ def load_local_config():
     path = CONFIG["config_path"]
     if not os.path.exists(path):
         print(f"[ERROR] 找不到本機設定檔: {path}")
-        print(f"[ERROR] 請複製 config.local.json.example 為 config.local.json，並貼入目前的 Bearer Token")
+        print(f"[ERROR] 請複製 config.local.json.example 為 config.local.json，並貼入目前的 API Token")
         sys.exit(1)
     with open(path, "r", encoding="utf-8") as f:
         try:
@@ -54,7 +55,8 @@ def load_local_config():
     return token, local_cfg.get("session_cookie", "").strip()
 
 def check_token_expiry(token):
-    """解析 JWT payload（不驗證簽章，只是提醒用），過期或快過期就印警告"""
+    """解析 JWT payload（不驗證簽章，只是提醒用），過期或快過期就印警告。
+    注意：ecowork 的個人 API Token（ecw_ 開頭）不是 JWT 格式，這裡會直接跳過，不會誤判。"""
     try:
         parts = token.split(".")
         if len(parts) != 3:
@@ -70,14 +72,12 @@ def check_token_expiry(token):
         remaining = exp_dt - datetime.datetime.now()
         if remaining.total_seconds() < 0:
             print(f"[ERROR] ⚠️ Token 已過期（過期時間：{exp_dt}），請至瀏覽器重新取得新的 Bearer Token")
-            print(f"[ERROR] 更新方式：登入 https://space.ecocogroup.com/ → F12 → Network → 找任一 API 請求 → 複製 Authorization 的 Bearer 值 → 貼進 config.local.json")
             sys.exit(1)
         elif remaining.days < TOKEN_WARNING_DAYS:
             print(f"[WARN] ⚠️ Token 即將於 {exp_dt}（約 {remaining.days} 天後）過期，請盡快更新 config.local.json 裡的 api_token")
         else:
             print(f"[OK] Token 有效，預計 {exp_dt} 過期（約還有 {remaining.days} 天）")
     except Exception:
-        # 解析失敗不影響主流程，僅是提醒功能
         pass
 
 # ─────────────────────────────────────────
@@ -97,6 +97,20 @@ def find_report_file(week_id):
 def read_md(path):
     with open(path, "r", encoding="utf-8") as f:
         return f.read()
+
+def backup_report(report_path):
+    """把週報 MD 檔同步備份一份到 Google 雲端硬碟同步資料夾，與上傳 ecowork 是否成功無關"""
+    backup_dir = CONFIG["backup_dir"]
+    try:
+        os.makedirs(backup_dir, exist_ok=True)
+        dest_path = os.path.join(backup_dir, os.path.basename(report_path))
+        shutil.copy2(report_path, dest_path)
+        print(f"[OK] 已備份至: {dest_path}")
+        return True
+    except Exception as e:
+        print(f"[WARN] 備份至雲端資料夾失敗: {e}")
+        print(f"[WARN] 不影響本次上傳，但請手動確認 {backup_dir} 是否存在、是否有寫入權限")
+        return False
 
 # ─────────────────────────────────────────
 # API 呼叫
@@ -253,6 +267,9 @@ def main():
     print(f"[OK] 讀取週報: {report_path}")
     md_content = read_md(report_path)
     print(f"[OK] 週報字數: {len(md_content)} 字")
+
+    # 無論上傳是否成功，先同步備份一份到雲端硬碟同步資料夾
+    backup_report(report_path)
 
     print(f"[...] 上傳至 {CONFIG['api_base']} ...")
 
