@@ -29,6 +29,14 @@ CONFIG = {
     "ai_contribution_text": "本週報告由 AI 自動化系統產出",
     "content_field_key": "報表內容",   # ecowork 自由撰寫模式固定用這個中文欄位名稱
     "auto_submit": True,   # True＝寫入內容後自動送出審核；False＝只存草稿，交給人工在網站上送出
+
+    # ── 「本週最有價值的事」(valueItems) 設定 ──
+    "value_max_items": 3,              # ecowork 規定寫 1 到 3 件
+    "value_category": "other",         # 指標類別代碼（已確認：other＝其他）
+    # 數據來源代碼（皆已確認）：self＝自行統計、system＝系統數據、feedback＝他人回饋
+    # （system 已於 2026/10/19 以 W43 草稿實測，ecowork 頁面正確顯示「系統數據」）
+    "value_source": "system",
+    "value_method_text": "依 Google Sheets 每週統計看板與工作紀錄彙整",
 }
 
 TOKEN_WARNING_DAYS = 2  # Token 剩餘效期小於這個天數就印警告
@@ -97,6 +105,73 @@ def find_report_file(week_id):
 def read_md(path):
     with open(path, "r", encoding="utf-8") as f:
         return f.read()
+
+# ─────────────────────────────────────────
+# 「本週最有價值的事」：從三大成果自動擷取數字
+# ─────────────────────────────────────────
+_UNITS = r"%|％|件|筆|則|次|項|人|封|通|張|個|位|天|小時|分鐘|元|點|倍|份|支|套|場|間"
+_METRIC_RE = re.compile(rf"(\d[\d,]*(?:\.\d+)?)\s*({_UNITS})")
+_TIME_RE = re.compile(r"\d{1,2}:\d{2}(?:\s*[-~–—]\s*\d{1,2}:\d{2})?")
+_DATE_RE = re.compile(r"\d{4}[/-]\d{1,2}[/-]\d{1,2}|\d{1,2}/\d{1,2}")
+
+def extract_top_achievements(md_content):
+    """擷取「### 本週三大成果」底下的編號項目，回傳純文字清單"""
+    m = re.search(r"### 本週三大成果\s*\n(.*?)(?=\n###|\n---|\n## |\Z)", md_content, re.DOTALL)
+    if not m:
+        return []
+    items = []
+    for line in m.group(1).splitlines():
+        mm = re.match(r"^\s*\d+[\.、]\s*(.+?)\s*$", line)
+        if mm:
+            items.append(mm.group(1))
+    return items
+
+def find_metric(text):
+    """回傳 (數值, 單位)；先排除時間（15:00-16:14）與日期，避免誤抓。找不到回傳 None"""
+    cleaned = _TIME_RE.sub(" ", text)
+    cleaned = _DATE_RE.sub(" ", cleaned)
+    m = _METRIC_RE.search(cleaned)
+    if not m:
+        return None
+    num = float(m.group(1).replace(",", ""))
+    if num == int(num):
+        num = int(num)
+    unit = "%" if m.group(2) in ("%", "％") else m.group(2)
+    return num, unit
+
+def build_value_items(md_content):
+    """從三大成果組出 valueItems。沒有任何可量化的項目時，回傳 ([], True) 走「本週無可量化成果」"""
+    items = []
+    for text in extract_top_achievements(md_content):
+        if len(items) >= CONFIG["value_max_items"]:
+            break
+        metric = find_metric(text)
+        if not metric:
+            continue
+        value, unit = metric
+        title = re.split(r"[，,：:；;]", text, maxsplit=1)[0].strip()[:40]
+        items.append({
+            "title": title,
+            "impact": text,
+            "category": CONFIG["value_category"],
+            "value": value,
+            "unit": unit,
+            "method": CONFIG["value_method_text"],
+            "source": CONFIG["value_source"],
+            "evidence": "",
+        })
+    return items, (len(items) == 0)
+
+def save_value_preview(week_id, items, skipped):
+    """把這次擷取的結果存一份到備份資料夾，方便事後核對"""
+    try:
+        os.makedirs(CONFIG["backup_dir"], exist_ok=True)
+        path = os.path.join(CONFIG["backup_dir"], f"weekly_{week_id}_valueItems.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"valueItems": items, "valueSkipped": skipped}, f, ensure_ascii=False, indent=2)
+        print(f"[OK] 本週最有價值的事擷取結果已存: {path}")
+    except Exception as e:
+        print(f"[WARN] 擷取結果存檔失敗（不影響上傳）: {e}")
 
 def backup_report(report_path):
     """把週報 MD 檔同步備份一份到 Google 雲端硬碟同步資料夾，與上傳 ecowork 是否成功無關"""
@@ -172,7 +247,7 @@ def create_draft(week_id, token, cookie):
         print(f"[ERROR] 建立草稿失敗: {e}")
         return None
 
-def write_content(report_id, md_content, token, cookie):
+def write_content(report_id, md_content, value_items, value_skipped, token, cookie):
     import urllib.request
     import urllib.error
 
@@ -181,6 +256,8 @@ def write_content(report_id, md_content, token, cookie):
             CONFIG["content_field_key"]: md_content
         },
         "aiContribution": CONFIG["ai_contribution_text"],
+        "valueItems": value_items,        # 本週最有價值的事（1~3 件）
+        "valueSkipped": value_skipped,    # True＝勾選「本週無可量化成果」
     }
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
@@ -198,6 +275,8 @@ def write_content(report_id, md_content, token, cookie):
     except urllib.error.HTTPError as e:
         err_body = e.read().decode("utf-8")
         print(f"[ERROR] 寫入內容失敗 HTTP {e.code}: {err_body}")
+        if e.code == 400:
+            print(f"[ERROR] 若錯誤與 valueItems 有關，請檢查 CONFIG 的 value_category / value_source 代碼，或 ecowork 是否又調整了欄位")
         return False
     except Exception as e:
         print(f"[ERROR] 寫入內容失敗: {e}")
@@ -226,11 +305,11 @@ def submit_report(report_id, token, cookie):
         print(f"[ERROR] 送出審核失敗: {e}")
         return False
 
-def upload_report(week_id, md_content, token, cookie):
+def upload_report(week_id, md_content, value_items, value_skipped, token, cookie):
     report_id = create_draft(week_id, token, cookie)
     if not report_id:
         return False, report_id
-    success = write_content(report_id, md_content, token, cookie)
+    success = write_content(report_id, md_content, value_items, value_skipped, token, cookie)
     if not success:
         return False, report_id
 
@@ -245,35 +324,98 @@ def upload_report(week_id, md_content, token, cookie):
 # ─────────────────────────────────────────
 # Main
 # ─────────────────────────────────────────
+def parse_args(argv):
+    """
+    用法：
+      python upload_report.py                      # 正常執行（當週）
+      python upload_report.py 2026-W43             # 指定週次
+    測試用開關（不影響已送審的報告）：
+      --dry-run          只擷取並印出將送出的內容，不呼叫任何 ecowork API、不備份
+      --draft-only       本次只存草稿，不自動送出審核（覆蓋 auto_submit 設定）
+      --file <路徑>      改用指定的 md 檔（週次仍由第一個參數決定），測試用，不備份
+    """
+    opts = {"week_id": None, "dry_run": False, "draft_only": False, "file": None}
+    args = list(argv)
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--dry-run":
+            opts["dry_run"] = True
+        elif a == "--draft-only":
+            opts["draft_only"] = True
+        elif a == "--file" and i + 1 < len(args):
+            opts["file"] = args[i + 1]
+            i += 1
+        elif not a.startswith("--") and opts["week_id"] is None:
+            opts["week_id"] = a
+        else:
+            print(f"[WARN] 忽略無法辨識的參數: {a}")
+        i += 1
+    return opts
+
 def main():
-    # 支援指定週數：python upload_report.py 2026-W27
-    if len(sys.argv) > 1:
-        week_id = sys.argv[1]
-    else:
-        week_id = get_current_week_id()
+    opts = parse_args(sys.argv[1:])
+    week_id = opts["week_id"] or get_current_week_id()
+    test_mode = opts["dry_run"] or bool(opts["file"])
+
+    if opts["draft_only"]:
+        CONFIG["auto_submit"] = False
 
     print(f"\n=== ECOCO 週報上傳（ecowork）===")
     print(f"週次: {week_id}")
+    if opts["dry_run"]:
+        print(f"[TEST] --dry-run：不會呼叫 ecowork API")
+    if opts["draft_only"]:
+        print(f"[TEST] --draft-only：只存草稿，不自動送出審核")
 
-    token, cookie = load_local_config()
-    check_token_expiry(token)
+    if not opts["dry_run"]:
+        token, cookie = load_local_config()
+        check_token_expiry(token)
+    else:
+        token, cookie = "", ""
 
-    report_path = find_report_file(week_id)
-    if not report_path:
-        print(f"[ERROR] 找不到週報檔案: weekly_{week_id}.md")
-        print(f"       路徑: {CONFIG['reports_dir']}")
-        sys.exit(1)
+    if opts["file"]:
+        report_path = opts["file"]
+        if not os.path.exists(report_path):
+            print(f"[ERROR] 找不到指定的檔案: {report_path}")
+            sys.exit(1)
+        print(f"[TEST] 改用指定檔案（內容會寫入 {week_id} 的草稿）: {report_path}")
+    else:
+        report_path = find_report_file(week_id)
+        if not report_path:
+            print(f"[ERROR] 找不到週報檔案: weekly_{week_id}.md")
+            print(f"       路徑: {CONFIG['reports_dir']}")
+            sys.exit(1)
 
     print(f"[OK] 讀取週報: {report_path}")
     md_content = read_md(report_path)
     print(f"[OK] 週報字數: {len(md_content)} 字")
 
-    # 無論上傳是否成功，先同步備份一份到雲端硬碟同步資料夾
-    backup_report(report_path)
+    # 無論上傳是否成功，先同步備份一份到雲端硬碟同步資料夾（測試模式不備份，避免汙染備份資料夾）
+    if not test_mode:
+        backup_report(report_path)
+
+    # 從三大成果擷取「本週最有價值的事」
+    value_items, value_skipped = build_value_items(md_content)
+    if value_skipped:
+        print(f"[OK] 三大成果中沒有可量化的數字，將勾選「本週無可量化成果」")
+    else:
+        print(f"[OK] 擷取到 {len(value_items)} 件可量化成果：")
+        for i, it in enumerate(value_items, 1):
+            print(f"     {i}. {it['title']}（{it['value']} {it['unit']}）")
+    if not test_mode:
+        save_value_preview(week_id, value_items, value_skipped)
+
+    if opts["dry_run"]:
+        print(f"\n[TEST] 將送出的 valueItems / valueSkipped 如下（PATCH /api/reports/:id）：")
+        print(json.dumps({"valueItems": value_items, "valueSkipped": value_skipped},
+                         ensure_ascii=False, indent=2))
+        print(f"\n[TEST] dry-run 結束，未呼叫任何 API。")
+        return
 
     print(f"[...] 上傳至 {CONFIG['api_base']} ...")
 
-    success, report_id = upload_report(week_id, md_content, token, cookie)
+    success, report_id = upload_report(week_id, md_content, value_items, value_skipped, token, cookie)
 
     if success:
         if CONFIG["auto_submit"]:

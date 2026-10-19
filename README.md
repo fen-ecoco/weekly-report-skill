@@ -207,6 +207,37 @@ python "D:\info\0507_weekly-report-skill\reset_manual.py"
 
 ---
 
+## 🌟 「本週最有價值的事」自動填寫說明（v3.1）
+
+ecowork 週報要求填寫「本週最有價值的事」（1～3 件，需有數字）。`upload_report.py` 會自動從週報的「### 本週三大成果」擷取：
+
+| ecowork 欄位 | 自動帶入內容 |
+|---|---|
+| 事項 | 成果句子第一個標點前的文字（最多 40 字） |
+| 造成的差別 | 該項成果完整句子 |
+| 指標類別 | 預設「其他」（`CONFIG["value_category"]`） |
+| 數值 / 單位 | 句中第一個「數字＋單位」，例如 `58.3` `%`、`98` `件` |
+| 計算方式 | 固定文字「依 Google Sheets 每週統計看板與工作紀錄彙整」（`CONFIG["value_method_text"]`） |
+| 數據來源 | 預設「系統數據」（`CONFIG["value_source"]`） |
+
+**擷取規則**
+- 支援單位：% 件 筆 則 次 項 人 封 通 張 個 位 天 小時 分鐘 元 點 倍 份 支 套 場 間
+- 會先排除時間（如 15:00-16:14）與日期（如 2026/10/16），不會誤當成數值
+- 沒有數字的成果會略過；三項都沒有數字時，自動勾選「本週無可量化成果」
+- 執行時終端機會列出擷取到的項目，並存一份 `weekly_2026-WXX_valueItems.json` 到 `D:\AI報告雲端備份` 供事後核對
+
+**測試用開關（該期已送審、無法覆蓋時使用）**
+
+| 指令 | 作用 |
+|---|---|
+| `python upload_report.py 2026-W42 --dry-run` | 只擷取並印出將送出的 `valueItems`，不呼叫 ecowork API、不備份、不需要 Token |
+| `python upload_report.py 2026-W43 --file reports\weekly_2026-W42.md --draft-only` | 用指定的 md 檔寫入「當期」草稿，且不自動送審；不備份，不會留下測試檔。正式排程執行時會覆蓋這份草稿 |
+
+> ⚠️ 自動擷取的數字可能與實際意義不符（例如句中第一個數字不是主要成果）。建議在三大成果中把最重要、可量化的成果寫在前面；若自動送審後發現有誤，可於 ecowork 退回修改。
+> 數據來源代碼（已實測確認）：`self`＝自行統計、`system`＝系統數據、`feedback`＝他人回饋。若 PATCH 回 400 且與 valueItems 有關，請檢查 `CONFIG` 的 `value_category` / `value_source`，或確認 ecowork 是否又調整了欄位。
+
+---
+
 ## 🔧 常見問題
 
 **Q：排程沒有自動執行？**
@@ -239,7 +270,7 @@ A：存檔時記事本會自動加 .txt，需選「存檔類型：所有檔案�
 A：最常見原因是複製 PowerShell 指令時，把範例裡的角括號 `< >` 一起貼進去了。用 `Get-Content config.local.json` 確認 `api_token` 欄位是不是被 `\u003c` `\u003e` 包住，若是，重新貼一次乾淨的 Token（不含角括號）即可。另一種可能是 Token 已在 ecowork 後台被撤銷，需重新申請。
 
 **Q：內容有寫進去，但最後「送出審核」失敗？**
-A：草稿已成功建立與寫入，不影響資料保存，只是還停在草稿狀態。請至 https://space.ecocogroup.com/#reports 檢查是否有必填欄位未帶到，或手動點擊送出。若持續失敗，把終端機印出的錯誤訊息（HTTP 狀態碼與內容）記下來供除錯。
+A：草稿已成功建立與寫入，不影響資料保存，只是還停在草稿狀態。最常見原因是 ecowork 新增了必填欄位但程式尚未對應（v3.1 之前即因「本週最有價值的事」未填而卡在草稿）。請至 https://space.ecocogroup.com/#reports 檢查是否有必填欄位未帶到，或手動點擊送出。若持續失敗，把終端機印出的錯誤訊息（HTTP 狀態碼與內容）記下來供除錯。
 
 ---
 
@@ -255,6 +286,7 @@ A：草稿已成功建立與寫入，不影響資料保存，只是還停在草�
 | v2.4 | 2026/07 | 新增 upload_report.py 自動上傳草稿功能，並整合進 Run-WeeklyReport.ps1 主流程；修正 upload_report.py 中 main() 缺少呼叫 upload_report() 導致 NameError 的問題；確認排程任務對照：ECOCO_PlanUpdate_Thu（週四 17:00）、ECOCO_Report_Fri（週五 17:10，產出+上傳合併執行） |
 | v2.5 | 2026/08 | 修正 Service Account 憑證失效問題；update_next_plan.py 加強 JSON 解析錯誤訊息，直接顯示錯誤行號與附近內容，方便快速定位問題 |
 | v2.6 | 2026/08 | 修正業務類別標籤誤標為「設定工作」問題；彙整項目移除筆數截斷限制，改為完整列出不再顯示「等X項」；「須協調與幫助」改為僅讀取 next_plan_input.json 資料（不再抓 Sheets），同項目跨週比對取最早提出日期；週報「期間」與「工作日」改為依 Sheets 實際資料日期計算，不受工作內容欄位是否填寫影響 |
+| v3.1 | 2026/10 | 因應 ecowork 週報新增必填區塊「本週最有價值的事」（`valueItems` / `valueSkipped`），`upload_report.py` 的 PATCH 內容新增這兩個欄位：自動從週報「本週三大成果」擷取可量化數字（百分比、件數、次數等；自動排除時間與日期），每項成果組成一筆（最多 3 筆），指標類別預設「其他」、數據來源預設「系統數據」；三項成果都擷取不到數字時，自動勾選「本週無可量化成果」，避免送審被必填檢查擋下。擷取結果同步存成 `weekly_2026-WXX_valueItems.json` 至雲端備份資料夾供核對；新增測試開關 `--dry-run`、`--draft-only`、`--file`，可在該期已送審、無法覆蓋時安全測試。 |
 | v3.0 | 2026/09 | 週報上傳目標由 report-a.ecocogroup.com 遷移至 ecowork（space.ecocogroup.com）；`upload_report.py` 全面改寫為三段式流程：`POST /api/reports/drafts` 建立草稿 → `PATCH /api/reports/:id` 寫入內容 → `POST /api/reports/:id/submit` 自動送出審核；認證方式由 Cloudflare bypass headers 改為 ecowork 個人 API Token（PAT），並移除 authorId/authorName/department 等欄位（改由 Token 身分自動判斷）；新增 config.local.json 存放 Token（不納入版控）；新增 Token 到期提醒機制與 `auto_submit` 開關 |
 
 ---
