@@ -127,17 +127,20 @@ def extract_top_achievements(md_content):
     return items
 
 def find_metric(text):
-    """回傳 (數值, 單位)；先排除時間（15:00-16:14）與日期，避免誤抓。找不到回傳 None"""
+    """回傳 (數值, 單位)；先排除時間（15:00-16:14）與日期，避免誤抓。
+    ecowork 規定數值必須大於 0（否則 PATCH 回 400「第 N 筆的數值必須大於 0」），
+    所以 0、0.0% 這類數字會略過，改找句中下一個大於 0 的數字。找不到回傳 None"""
     cleaned = _TIME_RE.sub(" ", text)
     cleaned = _DATE_RE.sub(" ", cleaned)
-    m = _METRIC_RE.search(cleaned)
-    if not m:
-        return None
-    num = float(m.group(1).replace(",", ""))
-    if num == int(num):
-        num = int(num)
-    unit = "%" if m.group(2) in ("%", "％") else m.group(2)
-    return num, unit
+    for m in _METRIC_RE.finditer(cleaned):
+        num = float(m.group(1).replace(",", ""))
+        if num <= 0:
+            continue
+        if num == int(num):
+            num = int(num)
+        unit = "%" if m.group(2) in ("%", "％") else m.group(2)
+        return num, unit
+    return None
 
 def build_value_items(md_content):
     """從三大成果組出 valueItems。沒有任何可量化的項目時，回傳 ([], True) 走「本週無可量化成果」"""

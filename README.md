@@ -134,7 +134,15 @@ powershell -ExecutionPolicy Bypass -File "D:\info\0507_weekly-report-skill\Run-W
 
 # 完整執行週報產出（週五補跑）
 powershell -ExecutionPolicy Bypass -File "D:\info\0507_weekly-report-skill\Run-WeeklyReport.ps1"
+
+# 指定週別補跑（例如週一才開機、要補上週 W43；不指定時一律用「執行當天」所在的週）
+powershell -ExecutionPolicy Bypass -File "D:\info\0507_weekly-report-skill\Run-WeeklyReport.ps1" -Week 2026-W43
+
+# 週報 md 已產出，只補上傳
+powershell -ExecutionPolicy Bypass -File "D:\info\0507_weekly-report-skill\Run-WeeklyReport.ps1" -UploadOnly -Week 2026-W43
 ```
+
+> 不帶 `-Week` 時，週別由執行當天的日期決定，但有一個補跑保護：**週一、週二**不帶 `-Week` 執行（排程補跑或手動），會自動視為補跑「上一週」（因為新的一週還沒有資料）。補跑日若已是週三以後，請一律加 `-Week` 指定週別。若真的要在週一或週二跑「當週」，也要明確加 `-Week`。`-PlanOnly` 不受影響。
 
 ---
 
@@ -223,6 +231,7 @@ ecowork 週報要求填寫「本週最有價值的事」（1～3 件，需有數
 **擷取規則**
 - 支援單位：% 件 筆 則 次 項 人 封 通 張 個 位 天 小時 分鐘 元 點 倍 份 支 套 場 間
 - 會先排除時間（如 15:00-16:14）與日期（如 2026/10/16），不會誤當成數值
+- 數值必須大於 0（ecowork 規定）：`0`、`0.0%`、`0件` 會略過，改找句中下一個大於 0 的數字（例如週一資料還很少、AI 回覆率為 0.0% 時）
 - 沒有數字的成果會略過；三項都沒有數字時，自動勾選「本週無可量化成果」
 - 執行時終端機會列出擷取到的項目，並存一份 `weekly_2026-WXX_valueItems.json` 到 `D:\AI報告雲端備份` 供事後核對
 
