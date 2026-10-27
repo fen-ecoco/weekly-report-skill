@@ -228,6 +228,7 @@ ecowork 週報要求填寫「本週最有價值的事」（1～3 件，需有數
 | 數值 / 單位 | 句中第一個「數字＋單位」，例如 `58.3` `%`、`98` `件` |
 | 計算方式 | 固定文字「依 Google Sheets 每週統計看板與工作紀錄彙整」（`CONFIG["value_method_text"]`） |
 | 數據來源 | 預設「系統數據」（`CONFIG["value_source"]`） |
+| 佐證 | 固定文字「以 Meta AI 回覆紀錄與 Claude AI 分析數值為主，經 Google Sheets 每週統計看板核對」（`CONFIG["value_evidence_text"]`，三項共用，要改只改這一處） |
 
 **擷取規則**
 - 支援單位：% 件 筆 則 次 項 人 封 通 張 個 位 天 小時 分鐘 元 點 倍 份 支 套 場 間
@@ -310,6 +311,7 @@ A：草稿已成功建立與寫入，不影響資料保存，只是還停在草�
 | v3.0 | 2026/09 | 週報上傳目標由 report-a.ecocogroup.com 遷移至 ecowork（space.ecocogroup.com）；`upload_report.py` 全面改寫為三段式流程：`POST /api/reports/drafts` 建立草稿 → `PATCH /api/reports/:id` 寫入內容 → `POST /api/reports/:id/submit` 自動送出審核；認證方式由 Cloudflare bypass headers 改為 ecowork 個人 API Token（PAT），並移除 authorId/authorName/department 等欄位（改由 Token 身分自動判斷）；新增 config.local.json 存放 Token（不納入版控）；新增 Token 到期提醒機制與 `auto_submit` 開關 |
 | v3.1 | 2026/10 | 因應 ecowork 週報新增必填區塊「本週最有價值的事」（`valueItems` / `valueSkipped`），`upload_report.py` 的 PATCH 內容新增這兩個欄位：自動從週報「本週三大成果」擷取可量化數字（百分比、件數、次數等；自動排除時間與日期），每項成果組成一筆（最多 3 筆），指標類別預設「其他」、數據來源預設「系統數據」；三項成果都擷取不到數字時，自動勾選「本週無可量化成果」，避免送審被必填檢查擋下。擷取結果同步存成 `weekly_2026-WXX_valueItems.json` 至雲端備份資料夾供核對；新增測試開關 `--dry-run`、`--draft-only`、`--file`，可在該期已送審、無法覆蓋時安全測試。 |
 | v3.2 | 2026/10 | `Run-WeeklyReport.ps1` 新增 `-Week` 參數（補跑指定週別）與補跑保護：週一、週二不帶 `-Week` 自動視為補跑上一週，訊息改為 ecowork，上傳失敗時不再顯示「uploaded」；`upload_report.py` 修正「本週最有價值的事」數值必須大於 0（0 值略過，全無則勾選「本週無可量化成果」）；新增 `fetch_submitted_report.py`，可用報告 ID 從 ecowork 撈回已送出的週報內容（只讀取） |
+| v3.3 | 2026/10 | 「本週最有價值的事」新增「佐證」欄位（`evidence`），位於數據來源之後，內容取自 `CONFIG["value_evidence_text"]`（預設「以 Meta AI 回覆紀錄與 Claude AI 分析數值為主，經 Google Sheets 每週統計看板核對」） |
 
 ---
 

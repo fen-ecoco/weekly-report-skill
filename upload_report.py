@@ -37,6 +37,8 @@ CONFIG = {
     # （system 已於 2026/10/19 以 W43 草稿實測，ecowork 頁面正確顯示「系統數據」）
     "value_source": "system",
     "value_method_text": "依 Google Sheets 每週統計看板與工作紀錄彙整",
+    # 「佐證」欄位（ecowork 的 evidence）：每週三項都帶同一句，要改只改這裡
+    "value_evidence_text": "以 Meta AI 回覆紀錄與 Claude AI 分析數值為主，經 Google Sheets 每週統計看板核對",
 }
 
 TOKEN_WARNING_DAYS = 2  # Token 剩餘效期小於這個天數就印警告
@@ -161,7 +163,7 @@ def build_value_items(md_content):
             "unit": unit,
             "method": CONFIG["value_method_text"],
             "source": CONFIG["value_source"],
-            "evidence": "",
+            "evidence": CONFIG["value_evidence_text"],
         })
     return items, (len(items) == 0)
 
