@@ -319,8 +319,10 @@ def upload_report(week_id, md_content, value_items, value_skipped, token, cookie
         return False, report_id
 
     if CONFIG["auto_submit"]:
-        submit_report(report_id, token, cookie)
-        # 送出失敗也不視為整體失敗：草稿內容已成功寫入，只是還停在草稿狀態
+        if not submit_report(report_id, token, cookie):
+            # 草稿內容已成功寫入，但停在草稿狀態：回傳 "draft_only_failed"，讓 main 以非 0 結束，
+            # 排程腳本才會顯示黃色警告，不會誤報「已上傳」
+            return "submit_failed", report_id
     else:
         print(f"[OK] 已依設定只存草稿，未自動送出審核")
 
@@ -422,9 +424,13 @@ def main():
 
     success, report_id = upload_report(week_id, md_content, value_items, value_skipped, token, cookie)
 
-    if success:
+    if success == "submit_failed":
+        print(f"\n[WARN] 內容已寫入草稿（報告 ID {report_id}），但「送出審核」失敗，目前仍是草稿。")
+        print(f"       請依上方錯誤訊息處理，或到以下網址手動送出：https://space.ecocogroup.com/#reports")
+        sys.exit(2)
+    elif success:
         if CONFIG["auto_submit"]:
-            print(f"\n完成！已嘗試自動送出審核，請至以下網址確認狀態：")
+            print(f"\n完成！已送出審核，請至以下網址確認狀態：")
         else:
             print(f"\n完成！草稿已建立，請至以下網址人工確認並送出審核：")
         print(f"https://space.ecocogroup.com/#reports")
